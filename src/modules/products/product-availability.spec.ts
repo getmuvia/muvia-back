@@ -2,7 +2,10 @@ import { ValidationPipe } from '@nestjs/common';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { ProductAvailabilityMode as Mode } from './enums/product-availability.enum';
-import { resolveProductAvailability } from './product-availability';
+import {
+  readStoredProductAvailability,
+  resolveProductAvailability,
+} from './product-availability';
 
 describe('Product availability contract', () => {
   const pipe = new ValidationPipe({
@@ -27,6 +30,47 @@ describe('Product availability contract', () => {
   });
   it('preserves made-to-order settings during unrelated PATCH requests', () => {
     expect(resolveProductAvailability({}, madeToOrder)).toEqual(madeToOrder);
+  });
+
+  it('accepts 180 days and rejects 181 days for a new or edited range', () => {
+    expect(
+      resolveProductAvailability({ ...madeToOrder, leadTimeMaxDays: 180 })
+        .leadTimeMaxDays,
+    ).toBe(180);
+    expect(
+      resolveProductAvailability({ leadTimeMaxDays: 180 }, madeToOrder)
+        .leadTimeMaxDays,
+    ).toBe(180);
+    expect(() =>
+      resolveProductAvailability({ ...madeToOrder, leadTimeMaxDays: 181 }),
+    ).toThrow('Production lead time must be at most 180 days');
+    expect(() =>
+      resolveProductAvailability({ leadTimeMaxDays: 181 }, madeToOrder),
+    ).toThrow('Production lead time must be at most 180 days');
+  });
+
+  it('preserves an existing long range on reads and unrelated or unchanged updates', async () => {
+    const legacy = { ...madeToOrder, leadTimeMinDays: 200, leadTimeMaxDays: 240 };
+    expect(readStoredProductAvailability(legacy)).toEqual(legacy);
+    expect(resolveProductAvailability({ acceptsCustomDimensions: false }, legacy)).toEqual({
+      ...legacy,
+      acceptsCustomDimensions: false,
+    });
+
+    const dto = (await pipe.transform(
+      { leadTimeMinDays: 200, leadTimeMaxDays: 240 },
+      { type: 'body', metatype: UpdateProductDto },
+    )) as UpdateProductDto;
+    expect(resolveProductAvailability(dto, legacy)).toEqual(legacy);
+    expect(() =>
+      resolveProductAvailability({ leadTimeMinDays: 150 }, legacy),
+    ).toThrow('Production lead time must be at most 180 days');
+    expect(
+      resolveProductAvailability(
+        { leadTimeMinDays: 150, leadTimeMaxDays: 180 },
+        legacy,
+      ),
+    ).toEqual({ ...legacy, leadTimeMinDays: 150, leadTimeMaxDays: 180 });
   });
   it('clears production days when returning to stock without changing customization', () => {
     expect(

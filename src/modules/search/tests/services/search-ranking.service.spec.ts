@@ -1,6 +1,7 @@
 import type { SearchIntent } from '../../interfaces/search-intent.interface';
 import type { SearchProductResult } from '../../interfaces/search-result.interface';
 import { Product } from '../../../products/entities/product.entity';
+import { ProductAvailabilityMode } from '../../../products/enums/product-availability.enum';
 import { SearchRankingService } from '../../services/search-ranking.service';
 
 const intent: SearchIntent = {
@@ -30,6 +31,30 @@ const product: SearchProductResult = {
 
 describe('SearchRankingService', () => {
   const ranking = new SearchRankingService();
+  it('includes stored lead times over 180 days in both search sources', () => {
+    const availability = {
+      availabilityMode: ProductAvailabilityMode.MADE_TO_ORDER,
+      leadTimeMinDays: 200,
+      leadTimeMaxDays: 240,
+    };
+    const semantic = { ...product, ...availability };
+    const lexical = Object.assign(new Product(), {
+      ...semantic,
+      id: 'legacy-lexical',
+      category: null,
+    });
+    const result = ranking.rank([semantic], [lexical], {
+      ...intent,
+      categoryCode: undefined,
+    });
+    expect(result.results).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: semantic.id, ...availability }),
+        expect.objectContaining({ id: lexical.id, ...availability }),
+      ]),
+    );
+  });
+
   it('keeps strong semantic matches and separates weaker candidates', () => {
     expect(ranking.rank([product], [], intent).results[0].score).toBe(0.82);
     expect(ranking.rank([product], [], intent).results[0].category).toEqual(

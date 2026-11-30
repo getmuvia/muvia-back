@@ -40,6 +40,7 @@ import {
   ERROR_CODES,
 } from '../../common/errors/error-code';
 import {
+  readStoredProductAvailability,
   resolveProductAvailability,
   type ProductAvailability,
 } from './product-availability';
@@ -178,7 +179,7 @@ export class ProductsService {
       price: Number(row.price),
       currencyCode: row.currencyCode,
       stock: row.stock,
-      ...resolveProductAvailability(row),
+      ...readStoredProductAvailability(row),
       category: row.categoryId
         ? { id: row.categoryId, name: row.categoryName! }
         : null,
