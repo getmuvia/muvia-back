@@ -8,7 +8,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { ProductAvailabilityMode } from '../enums/product-availability.enum';
-import { MAX_PRODUCT_LEAD_TIME_DAYS } from '../product-availability';
+import { MAX_STORED_PRODUCT_LEAD_TIME_DAYS } from '../product-availability';
 
 export class ProductAvailabilityDto {
   @ValidateIf((_dto, value: unknown) => value !== undefined)
@@ -18,13 +18,13 @@ export class ProductAvailabilityDto {
   @IsOptional()
   @IsInt()
   @Min(1)
-  @Max(MAX_PRODUCT_LEAD_TIME_DAYS)
+  @Max(MAX_STORED_PRODUCT_LEAD_TIME_DAYS)
   leadTimeMinDays?: number | null;
 
   @IsOptional()
   @IsInt()
   @Min(1)
-  @Max(MAX_PRODUCT_LEAD_TIME_DAYS)
+  @Max(MAX_STORED_PRODUCT_LEAD_TIME_DAYS)
   leadTimeMaxDays?: number | null;
 
   @ValidateIf((_dto, value: unknown) => value !== undefined)

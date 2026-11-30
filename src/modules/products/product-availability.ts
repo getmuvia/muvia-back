@@ -1,13 +1,21 @@
 import { BadRequestException } from '@nestjs/common';
 import { ProductAvailabilityMode } from './enums/product-availability.enum';
 
-export const MAX_PRODUCT_LEAD_TIME_DAYS = 2147483647;
+export const MAX_PRODUCT_LEAD_TIME_DAYS = 180;
+export const MAX_STORED_PRODUCT_LEAD_TIME_DAYS = 2_147_483_647;
 
 export interface ProductAvailability {
   availabilityMode: ProductAvailabilityMode;
   leadTimeMinDays: number | null;
   leadTimeMaxDays: number | null;
   acceptsCustomDimensions: boolean;
+}
+
+/** Normalize a listing with its stored production range. */
+export function readStoredProductAvailability(
+  stored: Partial<ProductAvailability>,
+): ProductAvailability {
+  return resolveProductAvailability(stored, stored);
 }
 
 /** Validate the effective state, including values retained by a partial update. */
@@ -58,6 +66,15 @@ export function resolveProductAvailability(
       'Made-to-order products require a positive whole-day production range with minimum <= maximum',
     );
   }
+  const keepsStoredRange =
+    current?.availabilityMode === ProductAvailabilityMode.MADE_TO_ORDER &&
+    current.leadTimeMinDays === leadTimeMinDays &&
+    current.leadTimeMaxDays === leadTimeMaxDays;
+  if (!keepsStoredRange && leadTimeMaxDays > MAX_PRODUCT_LEAD_TIME_DAYS) {
+    throw new BadRequestException(
+      `Production lead time must be at most ${MAX_PRODUCT_LEAD_TIME_DAYS} days`,
+    );
+  }
   return {
     availabilityMode,
     acceptsCustomDimensions,
@@ -71,6 +88,6 @@ function isPositiveDayCount(value: unknown): value is number {
     typeof value === 'number' &&
     Number.isInteger(value) &&
     value > 0 &&
-    value <= MAX_PRODUCT_LEAD_TIME_DAYS
+    value <= MAX_STORED_PRODUCT_LEAD_TIME_DAYS
   );
 }

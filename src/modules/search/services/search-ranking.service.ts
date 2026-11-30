@@ -12,7 +12,7 @@ import type {
   SearchProductResult,
 } from '../interfaces/search-result.interface';
 import { SEARCH } from '../search.constants';
-import { resolveProductAvailability } from '../../products/product-availability';
+import { readStoredProductAvailability } from '../../products/product-availability';
 
 @Injectable()
 export class SearchRankingService {
@@ -41,7 +41,7 @@ export class SearchRankingService {
           price: Number(product.price),
           currencyCode: product.currencyCode,
           stock: product.stock,
-          ...resolveProductAvailability(product),
+          ...readStoredProductAvailability(product),
           category: product.category,
           imageUrl: product.imageUrl,
           score: product.similarity,
@@ -81,7 +81,7 @@ export class SearchRankingService {
           description: product.description,
           price: Number(listing?.price ?? product.price),
           stock: listing?.stock ?? product.stock,
-          ...resolveProductAvailability(product),
+          ...readStoredProductAvailability(product),
           currencyCode:
             listing?.currencyCode ?? intent.price?.currencyCode ?? '',
           category: product.category
