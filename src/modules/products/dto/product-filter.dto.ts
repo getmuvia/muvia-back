@@ -1,5 +1,6 @@
 import {
   IsArray,
+  IsBoolean,
   IsEnum,
   IsNumber,
   IsOptional,
@@ -35,6 +36,16 @@ export class ProductFilterDto {
   @IsString()
   @IsOptional()
   search?: string;
+
+  @Transform(({ value }) => {
+    const requireImage: unknown = value;
+    if (requireImage === 'true') return true;
+    if (requireImage === 'false') return false;
+    return requireImage;
+  })
+  @ValidateIf((_dto, value: unknown) => value !== undefined)
+  @IsBoolean()
+  requireImage?: boolean;
 
   @IsArray()
   @IsString({ each: true })
