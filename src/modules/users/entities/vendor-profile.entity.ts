@@ -13,6 +13,7 @@ import { VendorLocation } from './vendor-location.entity';
 import { BusinessHoursDto } from '../dto/create-vendor-profile.dto';
 
 export interface SocialLink {
+  id?: string;
   name: string;
   url: string;
   icon: string;

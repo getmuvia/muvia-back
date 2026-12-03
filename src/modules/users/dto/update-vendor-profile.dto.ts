@@ -1,8 +1,10 @@
 import { PartialType } from '@nestjs/mapped-types';
 import { CreateVendorProfileDto } from './create-vendor-profile.dto';
 import {
+  ArrayUnique,
   IsString,
   IsOptional,
+  IsUUID,
   IsUrl,
   MaxLength,
   ValidateNested,
@@ -10,6 +12,10 @@ import {
 import { Type } from 'class-transformer';
 
 export class SocialLinkDto {
+  @IsOptional()
+  @IsUUID('4')
+  id?: string;
+
   @IsString()
   name: string;
 
@@ -36,6 +42,7 @@ export class UpdateVendorProfileDto extends PartialType(
   aboutMe?: string;
 
   @IsOptional()
+  @ArrayUnique((link: SocialLinkDto | null) => link?.id ?? link)
   @ValidateNested({ each: true })
   @Type(() => SocialLinkDto)
   socialLinks?: SocialLinkDto[];

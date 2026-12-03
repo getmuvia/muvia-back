@@ -882,6 +882,90 @@ describe('Persisted product search against PostgreSQL + pg_trgm', () => {
     ).rejects.toThrow();
   });
 
+  it('publishes in the seller currency and changes only the edited market offer', async () => {
+    await db.query(
+      'UPDATE vendor_locations SET is_primary = true WHERE id = $1',
+      [locationId],
+    );
+    await db.exec(
+      `INSERT INTO markets (code, name, currency_code, default_locale, region_code, supported_locales, flag_emoji)
+       VALUES ('CL', 'Chile', 'CLP', 'es-CL', 'SOUTH_AMERICA', ARRAY['es-CL'], 'CL')`,
+    );
+    const editor = new ProductsService(
+      products,
+      source.getRepository(ProductAsset),
+      {
+        recordChange: () => Promise.resolve(null),
+        dispatch: () => Promise.resolve(undefined),
+      } as unknown as EmbeddingService,
+      new MarketsService(source.getRepository(Market)),
+      {
+        verifyAssetReference: () => Promise.resolve(undefined),
+      } as unknown as FilesService,
+    );
+    const ownMarket = await editor.getPublicationMarket(sellerId);
+    expect(ownMarket).toEqual({ code: 'BO', currencyCode: 'BOB' });
+    const draft = {
+      title: 'Chair',
+      condition: ProductCondition.NEW,
+      price: 850,
+      stock: 3,
+    };
+    await expect(
+      editor.create(sellerId, { ...draft, currencyCode: 'CLP' }),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'PRODUCT_CURRENCY_CHANGED' },
+    });
+    const created = await editor.create(sellerId, {
+      ...draft,
+      currencyCode: ownMarket.currencyCode,
+    });
+    const localOffer = created.listings[0];
+    expect(localOffer).toMatchObject({
+      marketCode: 'BO',
+      currencyCode: 'BOB',
+      price: '850.00',
+    });
+
+    const exportOfferId = randomUUID();
+    await db.query(
+      `INSERT INTO product_listings (id, product_id, vendor_location_id, market_code, price, currency_code, stock, is_active)
+       VALUES ($1, $2, $3, 'CL', 40000, 'CLP', 1, true)`,
+      [exportOfferId, created.id, locationId],
+    );
+    await expect(
+      editor.update(created.id, sellerId, {
+        listingId: exportOfferId,
+        currencyCode: 'BOB',
+        price: 45000,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const edited = await editor.update(created.id, sellerId, {
+      listingId: exportOfferId,
+      currencyCode: 'CLP',
+      price: 45000,
+      stock: 0,
+    });
+    expect(edited.price).toBe('850.00');
+    expect(
+      edited.listings.find(({ id }) => id === localOffer.id),
+    ).toMatchObject({ price: '850.00', stock: 3 });
+    expect(
+      edited.listings.find(({ id }) => id === exportOfferId),
+    ).toMatchObject({ currencyCode: 'CLP', price: '45000.00', stock: 0 });
+
+    const updatedLocal = await editor.update(created.id, sellerId, {
+      listingId: localOffer.id,
+      currencyCode: 'BOB',
+      price: 875,
+    });
+    expect(updatedLocal.price).toBe('875.00');
+    expect(
+      updatedLocal.listings.find(({ id }) => id === exportOfferId)?.price,
+    ).toBe('45000.00');
+  });
+
   it('paginates products independently of asset counts and falls back to a non-primary image', async () => {
     const firstId = await seed('Desk');
     const secondId = await seed('Chair');
