@@ -918,6 +918,53 @@ describe('Persisted product search against PostgreSQL + pg_trgm', () => {
     expect(empty.total).toBe(3);
   });
 
+  it('counts and paginates only products with HTTP images when requested', async () => {
+    const desk = await seed('Mesa de escritorio');
+    const sideTable = await seed('Mesa auxiliar');
+    const noImage = await seed('Mesa sin foto');
+    const modelOnly = await seed('Mesa con modelo 3D');
+    const legacyOnly = await seed('Mesa con foto antigua');
+    const otherTerm = await seed('Sillón');
+    await db.query(
+      `INSERT INTO product_assets (product_id, url, type, "isPrimary")
+       VALUES ($1, 'old-desk.webp', 'image', true),
+              ($1, 'https://example.com/desk.webp', 'image', false),
+              ($1, 'https://example.com/desk-detail.webp', 'image', false),
+              ($2, 'http://example.com/side-table.webp', 'image', true),
+              ($3, 'https://example.com/table.glb', 'model_3d', true),
+              ($4, 'old-table.webp', 'image', true),
+              ($5, 'https://example.com/armchair.webp', 'image', true)`,
+      [desk, sideTable, modelOnly, legacyOnly, otherTerm],
+    );
+    await db.query(
+      `UPDATE products SET "createdAt" = '2026-09-30' WHERE id = $1`,
+      [noImage],
+    );
+
+    const pages = await Promise.all(
+      [1, 2, 3].map((page) =>
+        catalog.findAll({ search: 'mesa', requireImage: true, limit: 1, page }),
+      ),
+    );
+    expect(pages.map(({ total }) => total)).toEqual([2, 2, 2]);
+    expect(pages.map(({ totalPages }) => totalPages)).toEqual([2, 2, 2]);
+    expect(pages.map(({ data }) => data.length)).toEqual([1, 1, 0]);
+    const productsWithImages = pages.flatMap(({ data }) => data);
+    expect(productsWithImages.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([desk, sideTable]),
+    );
+    for (const product of productsWithImages) {
+      expect(product.primaryImage?.url).toMatch(/^https?:\/\//);
+    }
+
+    const all = await catalog.findAll({ search: 'mesa', requireImage: false });
+    expect(all.total).toBe(5);
+    expect(all.data[0]).toMatchObject({ id: noImage, primaryImage: null });
+    expect(all.data.find(({ id }) => id === desk)?.primaryImage?.url).toBe(
+      'old-desk.webp',
+    );
+  });
+
   it('keeps material and measurement retrieval constrained to active listings in the requested market', async () => {
     const small = await seed('Mesa', { material: 'MADERÁ', width: 80 });
     await seed('Mesa', { material: 'Madera', width: 180 });

@@ -154,17 +154,14 @@ export class ProductsService {
     ]);
     // Fetch one image per product in the page, without multiplying catalog rows.
     const images = rows.length
-      ? await this.assetRepository
-          .createQueryBuilder('image')
+      ? await this.createCatalogImageQuery(filters.requireImage)
           .distinctOn(['image.productId'])
           .select('image.productId', 'productId')
           .addSelect('image.url', 'url')
           .addSelect("image.metadata ->> 'alt'", 'alt')
-          .where('image.productId IN (:...productIds)', {
+          .andWhere('image.productId IN (:...productIds)', {
             productIds: rows.map((row) => row.id),
           })
-          .andWhere('image.type = :imageType', { imageType: AssetType.IMAGE })
-          .andWhere("image.url <> ''")
           .orderBy('image.productId', 'ASC')
           .addOrderBy('image.isPrimary', 'DESC')
           .addOrderBy('image.id', 'ASC')
@@ -501,6 +498,17 @@ export class ProductsService {
       );
   }
 
+  private createCatalogImageQuery(requireImage = false) {
+    return this.assetRepository
+      .createQueryBuilder('image')
+      .where('image.type = :imageType', { imageType: AssetType.IMAGE })
+      .andWhere(
+        requireImage
+          ? "(image.url LIKE 'https://%' OR image.url LIKE 'http://%')"
+          : "image.url <> ''",
+      );
+  }
+
   private async createAssets(
     productId: string,
     assets: CreateProductAssetDto[],
@@ -556,6 +564,12 @@ export class ProductsService {
     queryBuilder: SelectQueryBuilder<Product>,
     filters: CatalogSearchFilters,
   ): void {
+    if (filters.requireImage) {
+      queryBuilder.andWhereExists(
+        this.createCatalogImageQuery(true).andWhere('image.productId = product.id'),
+      );
+    }
+
     if (filters.condition !== undefined) {
       queryBuilder.andWhere('product.condition = :condition', {
         condition: filters.condition,
