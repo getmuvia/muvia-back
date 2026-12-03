@@ -3,6 +3,7 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository, In, SelectQueryBuilder } from 'typeorm';
@@ -60,7 +61,7 @@ export class ProductsService {
   ) {}
 
   async create(sellerId: string, dto: CreateProductDto): Promise<Product> {
-    const { assets, ...productData } = dto;
+    const { assets, currencyCode, ...productData } = dto;
     const availability = resolveProductAvailability(dto);
     await this.verifyProductAssets(sellerId, assets ?? []);
 
@@ -82,7 +83,7 @@ export class ProductsService {
         });
         const saved = await productRepository.save(product);
 
-        await this.createDefaultListing(saved, sellerId, manager);
+        await this.createDefaultListing(saved, sellerId, manager, currencyCode);
 
         if (assets?.length) {
           await this.createAssets(saved.id, assets, assetRepository);
@@ -104,6 +105,16 @@ export class ProductsService {
 
     await this.embeddingService.dispatch(savedProduct.jobId);
     return savedProduct.product;
+  }
+
+  async getPublicationMarket(
+    sellerId: string,
+  ): Promise<Pick<Market, 'code' | 'currencyCode'>> {
+    const { market } = await this.resolvePublicationMarket(
+      sellerId,
+      this.productRepository.manager,
+    );
+    return { code: market.code, currencyCode: market.currencyCode };
   }
 
   async findAll(filterDto: ProductFilterDto): Promise<ProductCatalogPageDto> {
@@ -231,7 +242,15 @@ export class ProductsService {
     sellerId: string,
     dto: UpdateProductDto,
   ): Promise<Product> {
-    const { assets, condition, ...productData } = dto;
+    const {
+      assets,
+      condition,
+      listingId,
+      currencyCode,
+      price,
+      stock,
+      ...productData
+    } = dto;
     if (assets !== undefined) {
       const product = await this.requireProduct(id, this.productRepository);
       this.validateOwnership(product, sellerId);
@@ -261,26 +280,14 @@ export class ProductsService {
         const availability = resolveProductAvailability(dto, product);
         Object.assign(product, productData, availability);
         if (condition !== undefined) product.condition = condition;
-        await productRepository.save(product);
-
-        if (dto.price !== undefined || dto.stock !== undefined) {
-          const listingUpdate = await listingRepository.update(
-            { productId: id },
-            {
-              ...(dto.price !== undefined ? { price: dto.price } : {}),
-              ...(dto.stock !== undefined ? { stock: dto.stock } : {}),
-            },
+        if (price !== undefined || stock !== undefined) {
+          await this.updateListingOffer(
+            product,
+            { listingId, currencyCode, price, stock },
+            listingRepository,
           );
-
-          if (!listingUpdate.affected) {
-            throw new NotFoundException(
-              createErrorPayload(
-                ERROR_CODES.PRODUCT_LISTING_NOT_FOUND,
-                `Product listing for product ${id} not found`,
-              ),
-            );
-          }
         }
+        await productRepository.save(product);
 
         if (assets !== undefined) {
           await this.syncAssets(id, assets, assetRepository);
@@ -671,7 +678,32 @@ export class ProductsService {
     product: Product,
     sellerId: string,
     manager: EntityManager,
+    currencyCode?: string,
   ): Promise<void> {
+    const { location, market } = await this.resolvePublicationMarket(
+      sellerId,
+      manager,
+    );
+    this.validateOfferCurrency(currencyCode, market.currencyCode);
+
+    const listingRepository = manager.getRepository(ProductListing);
+    await listingRepository.save(
+      listingRepository.create({
+        productId: product.id,
+        vendorLocationId: location.id,
+        marketCode: market.code,
+        price: product.price,
+        currencyCode: market.currencyCode,
+        stock: product.stock ?? 0,
+        isActive: true,
+      }),
+    );
+  }
+
+  private async resolvePublicationMarket(
+    sellerId: string,
+    manager: EntityManager,
+  ) {
     const location = await manager.getRepository(VendorLocation).findOne({
       where: {
         isPrimary: true,
@@ -702,17 +734,73 @@ export class ProductsService {
       );
     }
 
-    const listingRepository = manager.getRepository(ProductListing);
-    await listingRepository.save(
-      listingRepository.create({
-        productId: product.id,
-        vendorLocationId: location.id,
-        marketCode: market.code,
-        price: product.price,
-        currencyCode: market.currencyCode,
-        stock: product.stock ?? 0,
-        isActive: true,
-      }),
+    return { location, market };
+  }
+
+  private async updateListingOffer(
+    product: Product,
+    {
+      listingId,
+      currencyCode,
+      price,
+      stock,
+    }: Pick<UpdateProductDto, 'listingId' | 'currencyCode' | 'price' | 'stock'>,
+    repository: Repository<ProductListing>,
+  ): Promise<void> {
+    const changes = {
+      ...(price !== undefined ? { price } : {}),
+      ...(stock !== undefined ? { stock } : {}),
+    };
+    const where = listingId
+      ? { productId: product.id, id: listingId }
+      : { productId: product.id };
+    const listing = listingId
+      ? await repository.findOne({ where, relations: ['vendorLocation'] })
+      : null;
+    if (listingId && !listing) throw this.listingNotFound(product.id);
+    if (currencyCode && !listing) {
+      throw new BadRequestException(
+        'Listing ID is required for a currency-specific update',
+      );
+    }
+    if (listing) this.validateOfferCurrency(currencyCode, listing.currencyCode);
+
+    const updated = await repository.update(where, changes);
+    if (!updated.affected) throw this.listingNotFound(product.id);
+
+    // Keep the legacy product fields in sync with the offer in the vendor's primary market.
+    const isPrimaryMarket =
+      listing?.vendorLocation.isPrimary &&
+      listing.vendorLocation.countryCode.toUpperCase() === listing.marketCode;
+    if (
+      !listing ||
+      isPrimaryMarket ||
+      (await repository.countBy({ productId: product.id })) === 1
+    ) {
+      Object.assign(product, changes);
+    }
+  }
+
+  private validateOfferCurrency(
+    expected: string | undefined,
+    actual: string,
+  ): void {
+    if (expected && expected !== actual) {
+      throw new ConflictException(
+        createErrorPayload(
+          ERROR_CODES.PRODUCT_CURRENCY_CHANGED,
+          'The currency of the product offer has changed',
+        ),
+      );
+    }
+  }
+
+  private listingNotFound(productId: string): NotFoundException {
+    return new NotFoundException(
+      createErrorPayload(
+        ERROR_CODES.PRODUCT_LISTING_NOT_FOUND,
+        `Product listing for product ${productId} not found`,
+      ),
     );
   }
 

@@ -9,6 +9,7 @@ import {
   IsPositive,
   IsArray,
   IsObject,
+  Matches,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -34,6 +35,10 @@ export class CreateProductDto extends ProductAvailabilityDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @IsPositive({ message: 'Price must be a positive number' })
   price: number;
+
+  @IsOptional()
+  @Matches(/^[A-Z]{3}$/)
+  currencyCode?: string;
 
   @IsInt()
   @Min(0, { message: 'Stock cannot be negative' })

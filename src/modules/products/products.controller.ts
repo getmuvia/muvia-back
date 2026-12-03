@@ -41,6 +41,13 @@ export class ProductsController {
     return this.productsService.findAll(filterDto);
   }
 
+  @Get('publication-market')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.VENDOR)
+  getPublicationMarket(@CurrentUser('id') sellerId: string) {
+    return this.productsService.getPublicationMarket(sellerId);
+  }
+
   @Get('my-products')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.VENDOR)

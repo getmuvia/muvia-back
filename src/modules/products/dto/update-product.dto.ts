@@ -3,6 +3,7 @@ import {
   IsArray,
   IsEnum,
   IsOptional,
+  IsUUID,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -25,6 +26,10 @@ export class UpdateProductDto extends IntersectionType(
   ),
   ProductAvailabilityDto,
 ) {
+  @IsOptional()
+  @IsUUID('4')
+  listingId?: string;
+
   // Creation defaults must not reset an existing condition during PATCH.
   @ValidateIf((_dto, value: unknown) => value !== undefined)
   @IsEnum(ProductCondition, {
