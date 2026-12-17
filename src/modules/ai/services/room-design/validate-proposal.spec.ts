@@ -40,11 +40,21 @@ describe('Design constraints', () => {
       validateProposal(plan, request, [{ ...product, stock: 1 }]),
     ).toThrow(/stock/);
   });
+  it('repairs an overlap without moving the locked unit', () => {
+    const result = validateProposal(
+      { ...plan, placements: [locked, { ...next, x: -1 }] },
+      request,
+      [product],
+    );
+    expect(result.adjusted).toBe(true);
+    expect(result.placements[0].x).toBe(-1);
+    expect(result.placements[1]).not.toMatchObject({ x: -1, z: 0 });
+  });
   it.each([
     { placements: [next] },
     { placements: [locked, locked] },
     { placements: [{ ...locked, x: 0 }] },
-    { placements: [locked, { ...next, x: -1 }] },
+    { placements: [locked, { ...next, instanceId: 'unknown' }] },
     { price: 1 },
     { budget: 10 },
     {

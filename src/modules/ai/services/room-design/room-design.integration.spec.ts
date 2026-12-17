@@ -18,6 +18,7 @@ it('reserves a single daily credit for a corrected design and rolls back the mig
     const migration = new RoomDesignQuota1795042800000();
     await migration.up(runner);
     const qb = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
       innerJoinAndSelect: jest.fn().mockReturnThis(),
       innerJoin: jest.fn().mockReturnThis(),
       where: jest.fn().mockReturnThis(),
@@ -52,6 +53,9 @@ it('reserves a single daily credit for a corrected design and rolls back the mig
       repository,
       { propose },
       new ConfigService({ ROOM_DESIGN_DAILY_LIMIT: 1 }),
+      {
+        isAvailable: () => false,
+      } as import('../vector/vector.service').VectorService,
     );
     const request = {
       marketCode: 'BO',
@@ -69,6 +73,13 @@ it('reserves a single daily credit for a corrected design and rolls back the mig
       status: 429,
     });
     expect(propose).toHaveBeenCalledTimes(2);
+    await db.exec('UPDATE room_design_quota SET usage_day = usage_day - 1');
+    await expect(
+      service.generate(id, { ...request, budget: 10 }),
+    ).rejects.toMatchObject({
+      status: 422,
+      message: 'ROOM_BUDGET',
+    });
     await migration.down(runner);
   } finally {
     await db.close();

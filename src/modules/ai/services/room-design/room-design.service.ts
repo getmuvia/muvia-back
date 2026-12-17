@@ -8,6 +8,9 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { VectorService } from '../vector/vector.service';
+import { PRODUCT_EMBEDDING_CONTENT_VERSION } from '../../constants/ai.constants';
+import { AI_ENV_KEYS } from '../../../../config/ai.config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Product } from '../../../products/entities/product.entity';
@@ -17,6 +20,7 @@ import {
   type DesignContext,
 } from '../../interfaces/room-designer.interface';
 import { DesignRequest } from './design.dto';
+import { DesignError } from './design-error';
 import { validateProposal } from './validate-proposal';
 
 @Injectable()
@@ -25,6 +29,7 @@ export class RoomDesignService {
     @InjectRepository(Product) private readonly products: Repository<Product>,
     @Inject(ROOM_DESIGNER) private readonly designer: RoomDesigner,
     private readonly config: ConfigService,
+    private readonly vectors: VectorService,
   ) {}
 
   async generate(userId: string, request: DesignRequest) {
@@ -39,15 +44,42 @@ export class RoomDesignService {
       )
     )
       throw new BadRequestException('Invalid room');
-    const catalog = await this.catalog(request);
+    const query = this.candidates(request);
+    const products = await query.limit(101).getMany();
+    let catalog = this.catalog(products.slice(0, 100));
+    if (!catalog.length && products.length <= 100)
+      throw new UnprocessableEntityException('ROOM_CATALOG');
     if (
-      !catalog.length ||
       existing.some(
         (p) => p.locked && !catalog.some((c) => c.id === p.productId),
       )
     )
-      throw new UnprocessableEntityException('No eligible layout');
+      throw new UnprocessableEntityException('ROOM_LOCKED');
     const remaining = await this.reserve(userId);
+    // Small catalogs fit the prompt without an additional paid retrieval call.
+    if (products.length > 100 && this.vectors.isAvailable()) {
+      const vector = await this.vectors
+        .generateEmbedding(instruction, 'RETRIEVAL_QUERY')
+        .catch(() => null);
+      if (vector) {
+        const ranked = await query
+          .addOrderBy(
+            'CASE WHEN p.embedding_model = :model AND p.embedding_revision = p.search_revision AND p.embedding_content_version = :version THEN p.embedding <=> CAST(:vector AS vector) END',
+            'ASC',
+            'NULLS LAST',
+          )
+          .setParameters({
+            model: this.config.getOrThrow(AI_ENV_KEYS.embeddingModel),
+            version: PRODUCT_EMBEDDING_CONTENT_VERSION,
+            vector: JSON.stringify(vector),
+          })
+          .addOrderBy('p.id', 'ASC')
+          .limit(100)
+          .getMany();
+        catalog = this.catalog(ranked);
+      }
+    }
+    if (!catalog.length) throw new UnprocessableEntityException('ROOM_CATALOG');
     const context: DesignContext = {
       room,
       existing,
@@ -72,6 +104,10 @@ export class RoomDesignService {
           remaining,
         };
       } catch (error) {
+        if (attempt === 1)
+          throw new UnprocessableEntityException(
+            error instanceof DesignError ? error.reason : 'ROOM_PROPOSAL',
+          );
         // A repair must not relax a spending limit extracted from the first instruction.
         if (
           raw &&
@@ -89,7 +125,7 @@ export class RoomDesignService {
         };
       }
     }
-    throw new UnprocessableEntityException('No valid layout');
+    throw new UnprocessableEntityException('ROOM_PROPOSAL');
   }
 
   private async reserve(userId: string) {
@@ -113,10 +149,11 @@ export class RoomDesignService {
     return limit - rows[0].used;
   }
 
-  private async catalog(request: DesignRequest) {
+  private candidates(request: DesignRequest) {
     const ids = request.existing.map((p) => p.productId);
     const query = this.products
       .createQueryBuilder('p')
+      .leftJoinAndSelect('p.category', 'category')
       .innerJoinAndSelect(
         'p.listings',
         'l',
@@ -132,14 +169,15 @@ export class RoomDesignService {
       .andWhere(
         "EXISTS (SELECT 1 FROM product_assets a WHERE a.product_id=p.id AND a.type='model_3d' AND a.metadata->>'format' IN ('glb','gltf'))",
       )
-      .orderBy('p.id', 'ASC')
-      .limit(100);
+      .andWhere("p.specifications -> 'dimensions' IS NOT NULL");
     if (ids.length)
       query
         .orderBy('CASE WHEN p.id IN (:...ids) THEN 0 ELSE 1 END', 'ASC')
-        .addOrderBy('p.id', 'ASC')
         .setParameter('ids', ids);
-    const products = await query.getMany();
+    return query;
+  }
+
+  private catalog(products: Product[]) {
     return products.flatMap((p) => {
       const d = p.specifications?.dimensions;
       const unit = d?.unit?.toLowerCase() ?? 'cm';
@@ -159,6 +197,10 @@ export class RoomDesignService {
         {
           id: p.id,
           title: p.title.slice(0, 120),
+          category: p.category?.name,
+          description: p.description?.slice(0, 240),
+          material: p.specifications.material,
+          color: p.specifications.color,
           price: Number(listing.price),
           currencyCode: listing.currencyCode,
           stock: p.availabilityMode === 'MADE_TO_ORDER' ? null : listing.stock,
