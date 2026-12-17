@@ -18,6 +18,8 @@ import { RespondQuotationDto } from './dto/respond-quotation.dto';
 import { QuotationFilterDto } from './dto/quotation-filter.dto';
 import { QuotationStatus } from './quotation.constants';
 import {
+  publishedDimensionsInCm,
+  requireCustomDimensions,
   requireQuotationDimensions,
   sameQuotationDimensions,
 } from './quotation-dimensions';
@@ -43,7 +45,6 @@ export class QuotationsService {
       requestId: dto.requestId,
       customerId: user.id,
       customerEmail: user.email,
-      requestedDimensions: requireQuotationDimensions(dto.dimensions),
       notes: dto.notes?.trim() ?? '',
     });
     try {
@@ -200,12 +201,13 @@ export class QuotationsService {
       throw new ConflictException(
         'This product is unavailable in the selected market',
       );
-    const publishedDimensions = requireQuotationDimensions(
+    const publishedDimensions = publishedDimensionsInCm(
       product.specifications?.dimensions,
     );
-    const requested = requireQuotationDimensions(dto.dimensions);
-    if (requested.unit !== publishedDimensions.unit)
-      throw new BadRequestException('Use the published dimension unit');
+    const requestedDimensions = requireCustomDimensions(
+      dto.dimensions,
+      publishedDimensions,
+    );
     const image =
       product.assets.find(
         (asset) => asset.type === AssetType.IMAGE && asset.isPrimary,
@@ -220,6 +222,7 @@ export class QuotationsService {
       currencyCode: listing.currencyCode,
       publishedPrice: Number(listing.price).toFixed(2),
       publishedDimensions,
+      requestedDimensions,
     };
   }
 }

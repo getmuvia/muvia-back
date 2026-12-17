@@ -47,6 +47,8 @@ export const envValidationSchema = Joi.object({
       then: Joi.required(),
       otherwise: Joi.string().default(AI_DEVELOPMENT_DEFAULTS.visionLocation),
     }),
+  ROOM_DESIGN_DAILY_LIMIT: Joi.number().integer().min(1).max(1000).default(10),
+  ROOM_DESIGN_MODEL: Joi.string().trim().optional(),
   GCP_GEMINI_MODEL: Joi.string()
     .trim()
     .min(1)

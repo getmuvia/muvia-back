@@ -1,6 +1,8 @@
 import {
   Controller,
   Get,
+  Header,
+  Headers,
   Post,
   Body,
   Patch,
@@ -9,7 +11,10 @@ import {
   UseGuards,
   ParseUUIDPipe,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
+import type { IncomingHttpHeaders } from 'node:http';
 import { ProductsService } from './products.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
@@ -21,6 +26,10 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { UserRole } from '../../common/enums/user-role.enum';
+import {
+  READ_CACHE_CONTROL,
+  setReadCacheControl,
+} from '../../common/utils/public-read-cache';
 
 @Controller('products')
 export class ProductsController {
@@ -37,8 +46,14 @@ export class ProductsController {
   }
 
   @Get()
-  findAll(@Query() filterDto: ProductFilterDto) {
-    return this.productsService.findAll(filterDto);
+  async findAll(
+    @Query() filterDto: ProductFilterDto,
+    @Headers() headers: IncomingHttpHeaders,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const products = await this.productsService.findAll(filterDto);
+    setReadCacheControl(response, headers);
+    return products;
   }
 
   @Get('publication-market')
@@ -49,6 +64,7 @@ export class ProductsController {
   }
 
   @Get('my-products')
+  @Header('Cache-Control', READ_CACHE_CONTROL.private)
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.VENDOR)
   findMyProducts(@CurrentUser('id') sellerId: string) {
