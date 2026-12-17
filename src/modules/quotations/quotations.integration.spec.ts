@@ -89,6 +89,7 @@ describe('Quotation request → seller response → customer read (real PostgreS
       role: UserRole.VENDOR,
     },
   };
+  const published = { width: 140, depth: 60, height: 75, unit: 'cm' };
   const body = () => ({
     requestId: randomUUID(),
     productId,
@@ -136,11 +137,7 @@ describe('Quotation request → seller response → customer read (real PostgreS
     );
     await db.query(
       "INSERT INTO products(id,seller_id,title,price,accepts_custom_dimensions,specifications) VALUES($1,$2,'Escritorio Roble',999,true,$3)",
-      [
-        productId,
-        sellerId,
-        { dimensions: { width: 140, depth: 60, height: 75, unit: 'cm' } },
-      ],
+      [productId, sellerId, { dimensions: published }],
     );
     await db.query(
       "INSERT INTO product_listings(id,product_id,vendor_location_id,market_code,price,currency_code,stock,is_active) VALUES($1,$2,$3,'BO',2450,'BOB',0,true)",
@@ -191,8 +188,8 @@ describe('Quotation request → seller response → customer read (real PostgreS
   beforeEach(async () => {
     await db.exec('TRUNCATE quotations');
     await db.query(
-      "UPDATE products SET accepts_custom_dimensions=true,title='Escritorio Roble' WHERE id=$1",
-      [productId],
+      "UPDATE products SET accepts_custom_dimensions=true,title='Escritorio Roble',specifications=$2 WHERE id=$1",
+      [productId, { dimensions: published }],
     );
     await db.exec('UPDATE product_listings SET price=2450,is_active=true');
   });
@@ -363,7 +360,49 @@ describe('Quotation request → seller response → customer read (real PostgreS
   });
 
   it.each([
+    {
+      original: { width: 1.4, depth: 0.6, height: 0.75, unit: 'm' },
+      centimeters: published,
+    },
+    {
+      original: { width: 50, depth: 24, height: 30, unit: 'in' },
+      centimeters: { width: 127, depth: 61, height: 76.2, unit: 'cm' },
+    },
+  ])(
+    'compares legacy $original.unit listings in centimeters before saving',
+    async ({ original, centimeters }) => {
+      await db.query('UPDATE products SET specifications=$2 WHERE id=$1', [
+        productId,
+        { dimensions: original },
+      ]);
+      await create({ ...body(), dimensions: centimeters }).expect(400);
+      const dimensions = { ...centimeters, width: centimeters.width + 0.1 };
+      const saved = await create({ ...body(), dimensions })
+        .expect(201)
+        .then(json<QuotationJson>);
+      expect(saved.body.publishedDimensions).toEqual(centimeters);
+      expect(saved.body.requestedDimensions).toEqual(dimensions);
+      const product = await source
+        .getRepository(Product)
+        .findOneByOrFail({ id: productId });
+      expect(product.specifications?.dimensions).toEqual(original);
+    },
+  );
+
+  it('allows a vendor to request a different size from another store', async () => {
+    await request(app.getHttpServer())
+      .post('/quotations')
+      .set('x-test-actor', 'stranger')
+      .send(body())
+      .expect(201);
+  });
+
+  it.each([
     { dimensions: null },
+    { dimensions: published },
+    { dimensions: { ...published, width: 140.008 } },
+    { dimensions: { ...published, depth: 60.25 } },
+    { dimensions: { ...published, height: 75.01 } },
     { dimensions: { width: 0, depth: 60, height: 75, unit: 'cm' } },
     { dimensions: { width: 10, depth: 60, height: 75, unit: 'px' } },
     { dimensions: { width: 10, depth: 60, height: 75, unit: 'm' } },

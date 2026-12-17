@@ -6,12 +6,19 @@ import {
   Param,
   Patch,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
+import type { IncomingHttpHeaders } from 'node:http';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { UserRole } from '../../common/enums/user-role.enum';
+import {
+  READ_CACHE_CONTROL,
+  setReadCacheControl,
+} from '../../common/utils/public-read-cache';
 import { UpdateExchangeRateDto } from './dto/update-exchange-rate.dto';
 import { MarketsService } from './markets.service';
 import { StorefrontContextDto } from './dto/storefront-context.dto';
@@ -44,10 +51,22 @@ export class MarketsController {
   }
 
   @Get('bootstrap')
-  bootstrap(
+  async bootstrap(
     @Query() dto: StorefrontContextDto,
-    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Headers() headers: IncomingHttpHeaders,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.marketsService.storefrontBootstrap(dto, headers);
+    const bootstrap = await this.marketsService.storefrontBootstrap(
+      dto,
+      headers,
+    );
+    setReadCacheControl(
+      response,
+      headers,
+      bootstrap.context.source === 'selection'
+        ? READ_CACHE_CONTROL.public
+        : READ_CACHE_CONTROL.private,
+    );
+    return bootstrap;
   }
 }

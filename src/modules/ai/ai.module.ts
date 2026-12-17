@@ -1,4 +1,8 @@
 import { Module } from '@nestjs/common';
+import { ROOM_DESIGNER } from './interfaces/room-designer.interface';
+import { GeminiRoomDesigner } from './providers/google/gemini-room-designer.provider';
+import { RoomDesignService } from './services/room-design/room-design.service';
+import { RoomDesignController } from './controllers/room-design.controller';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Product } from '../products/entities/product.entity';
 import { User } from '../users/entities/user.entity';
@@ -56,6 +60,7 @@ import {
   imports: [TypeOrmModule.forFeature([Product, User, ProductEmbeddingJob])],
 
   controllers: [
+    RoomDesignController,
     EmbeddingController,
     EmbeddingJobsController,
     VirtualStagingController,
@@ -63,6 +68,8 @@ import {
   ],
 
   providers: [
+    RoomDesignService,
+    { provide: ROOM_DESIGNER, useClass: GeminiRoomDesigner },
     RetryService,
     ImageResolverService,
 

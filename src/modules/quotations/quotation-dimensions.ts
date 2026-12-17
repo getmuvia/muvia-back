@@ -40,6 +40,34 @@ export function requireQuotationDimensions(
   };
 }
 
+export function publishedDimensionsInCm(value: unknown): QuotationDimensions {
+  const dimensions = requireQuotationDimensions(value);
+  const factor = DIMENSION_UNIT_CM[dimensions.unit];
+  const toCm = (n: number) => Math.round(n * factor * 10) / 10;
+  return {
+    width: toCm(dimensions.width),
+    depth: toCm(dimensions.depth),
+    height: toCm(dimensions.height),
+    unit: 'cm',
+  };
+}
+
+export function requireCustomDimensions(
+  value: QuotationDimensions,
+  published: QuotationDimensions,
+): QuotationDimensions {
+  const requested = requireQuotationDimensions(value);
+  const { width, depth, height, unit } = requested;
+  if (
+    unit !== 'cm' ||
+    [width, depth, height].some((n) => !Number.isInteger(n * 10))
+  )
+    throw new BadRequestException('Use centimeters with at most one decimal');
+  if (sameQuotationDimensions(requested, published))
+    throw new BadRequestException('Change at least one published dimension');
+  return requested;
+}
+
 export function sameQuotationDimensions(
   a: QuotationDimensions,
   b: QuotationDimensions,

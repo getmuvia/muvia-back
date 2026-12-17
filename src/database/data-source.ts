@@ -25,6 +25,7 @@ import { AddVendorRepairs1791763200000 } from './migrations/1791763200000-add-ve
 import { AddProductAvailability1794873600000 } from './migrations/1794873600000-add-product-availability';
 import { Quotation } from '../modules/quotations/entities/quotation.entity';
 import { AddProductQuotations1794956400000 } from './migrations/1794956400000-add-product-quotations';
+import { RoomDesignQuota1795042800000 } from './migrations/1795042800000-room-design-quota';
 
 const host = process.env.DB_HOST;
 const usesCloudSqlSocket = host?.startsWith('/');
@@ -69,6 +70,7 @@ export default new DataSource({
     AddMarketExchangeRates1792281600000,
     AddProductAvailability1794873600000,
     AddProductQuotations1794956400000,
+    RoomDesignQuota1795042800000,
   ],
   migrationsTableName: 'typeorm_migrations',
   synchronize: false,
