@@ -11,11 +11,10 @@ import {
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
-import { EventEmitter } from 'node:events';
 import request, { type Response } from 'supertest';
 import type { Server } from 'node:http';
-import { DataSource, QueryRunner } from 'typeorm';
-import { PostgresDriver } from 'typeorm/driver/postgres/PostgresDriver';
+import { QueryRunner } from 'typeorm';
+import { PostgresTestSource } from '../../database/testing/postgres-test-source';
 import configuredSource from '../../database/data-source';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { UserRole } from '../../common/enums/user-role.enum';
@@ -42,28 +41,9 @@ function json<T>(response: Response): Omit<Response, 'body'> & { body: T } {
   return response as Omit<Response, 'body'> & { body: T };
 }
 
-class QuotationTestSource extends DataSource {
-  async connectTo(db: PGlite): Promise<void> {
-    await this.buildMetadatas();
-    const client = Object.assign(new EventEmitter(), {
-      query: async (sql: string, parameters?: unknown[]) => {
-        const result = await db.query(sql, parameters);
-        return {
-          rows: result.rows,
-          rowCount: result.affectedRows,
-          command: sql.trim().split(/\s+/)[0].toUpperCase(),
-        };
-      },
-    });
-    (this.driver as PostgresDriver).obtainMasterConnection = () =>
-      Promise.resolve([client, () => undefined]);
-    Object.assign(this, { isInitialized: true });
-  }
-}
-
 describe('Quotation request → seller response → customer read (real PostgreSQL)', () => {
   let db: PGlite;
-  let source: QuotationTestSource;
+  let source: PostgresTestSource;
   let app: INestApplication<Server>;
   let runner: QueryRunner;
   const sellerId = randomUUID();
@@ -112,7 +92,7 @@ describe('Quotation request → seller response → customer read (real PostgreS
 
   beforeAll(async () => {
     db = new PGlite({ extensions: { pgcrypto, pg_trgm, vector } });
-    source = new QuotationTestSource({
+    source = new PostgresTestSource({
       ...configuredSource.options,
       logging: false,
     });

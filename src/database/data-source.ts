@@ -26,6 +26,8 @@ import { AddProductAvailability1794873600000 } from './migrations/1794873600000-
 import { Quotation } from '../modules/quotations/entities/quotation.entity';
 import { AddProductQuotations1794956400000 } from './migrations/1794956400000-add-product-quotations';
 import { RoomDesignQuota1795042800000 } from './migrations/1795042800000-room-design-quota';
+import { RoomProject } from '../modules/room-projects/entities/room-project.entity';
+import { RoomProjects1795129200000 } from './migrations/1795129200000-room-projects';
 
 const host = process.env.DB_HOST;
 const usesCloudSqlSocket = host?.startsWith('/');
@@ -56,6 +58,7 @@ export default new DataSource({
     ProductListing,
     ProductEmbeddingJob,
     Quotation,
+    RoomProject,
   ],
   migrations: [
     InitialSchema1787070000000,
@@ -71,6 +74,7 @@ export default new DataSource({
     AddProductAvailability1794873600000,
     AddProductQuotations1794956400000,
     RoomDesignQuota1795042800000,
+    RoomProjects1795129200000,
   ],
   migrationsTableName: 'typeorm_migrations',
   synchronize: false,
