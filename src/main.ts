@@ -2,6 +2,7 @@ import { ConsoleLogger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { json } from 'express';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -23,6 +24,9 @@ async function bootstrap() {
     exposedHeaders: ['X-Correlation-ID'],
     maxAge: 600,
   });
+
+  // Allow the project file and its revision envelope without changing other routes.
+  app.use('/room-projects', json({ limit: 1_001_024 }));
 
   app.useGlobalPipes(
     new ValidationPipe({

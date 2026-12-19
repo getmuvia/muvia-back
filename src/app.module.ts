@@ -19,6 +19,7 @@ import { CorrelationIdMiddleware } from './common/middleware/correlation-id.midd
 import { TelemetryModule } from './modules/telemetry/telemetry.module';
 import { SearchModule } from './modules/search/search.module';
 import { QuotationsModule } from './modules/quotations/quotations.module';
+import { RoomProjectsModule } from './modules/room-projects/room-projects.module';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { QuotationsModule } from './modules/quotations/quotations.module';
     UsersModule,
     ProductsModule,
     QuotationsModule,
+    RoomProjectsModule,
     CategoriesModule,
     FilesModule,
     AiModule,
